@@ -5,12 +5,11 @@
 
 # Metal backend for Warp on Apple Silicon
 
-**Status**: Proposed; no backend behavior has changed.
+**Status**: Stage 1 placeholder implemented; Stage 1 inventory and merge gates pending.
 
-This document is split across four draft planning PRs. Their branches do not
-implement the stages, and merging them does not establish backend support.
-Implementation requires separately reviewed, incremental PRs and the gates
-below; each stage can need multiple PRs rather than one oversized change.
+This plan was developed across four draft planning PRs. Merging a plan does not
+establish backend support. Implementation requires incremental changes and
+the gates below; each stage can need multiple PRs rather than one oversized change.
 
 ## Motivation
 
@@ -100,6 +99,36 @@ supported platforms; the Stage 1 placeholder cannot make them run on macOS.
 Prefer a Warp-internal compatibility boundary and an MSL target over exporting
 `libcuda` shims or beginning with a PTX translator. This keeps NVIDIA-specific
 ABI promises out of the first three stages and lets Warp use its own kernel IR.
+
+#### Placeholder implementation
+
+The opt-in build flags are `--metal-placeholder` for `build_lib.py` and
+`-DWARP_ENABLE_METAL_PLACEHOLDER=ON` for CMake. Both default to off and target
+macOS arm64 only. No Metal device is registered, no Metal framework is
+linked, and initialization and device enumeration do not probe Metal. On
+explicit selection of `metal` or `metal:N`, the private native probe reports
+an unsupported target, disabled build, missing framework or entry point, or
+an enabled placeholder without execution support. The probe checks only the
+system API, not the presence of a usable GPU.
+
+The private boundary resolves backend availability before creating a `Device`.
+The contracts below describe the subsequent operations on an available device;
+the placeholder cannot reach them and does not create fake handles, call CUDA,
+or fall back to the CPU.
+
+| Private operation | Contract | Existing CUDA counterparts (unchanged) |
+| --- | --- | --- |
+| Probe | Report available devices or the reason the backend is unavailable. | `wp_cuda_driver_is_initialized`, `wp_cuda_device_get_count`, `wp_cuda_device_get_primary_context` |
+| Allocate / release | Own and release backend memory on its device, respecting outstanding work. | `wp_alloc_device_default`, `wp_alloc_device_async`, `wp_alloc_device_managed`, `wp_free_device_default`, `wp_free_device_async` |
+| Copy | Transfer bytes between host and device memory or between backend allocations, with explicit ordering. | `wp_memcpy_h2d`, `wp_memcpy_d2h`, `wp_memcpy_d2d`, `wp_memcpy_p2p`, `wp_memcpy_batch`, `wp_array_copy_device` |
+| Load / unload | Own a backend module and resolve its kernel entry points. | `wp_cuda_load_module`, `wp_cuda_get_kernel`, `wp_cuda_unload_module` |
+| Launch | Submit a kernel and its arguments to the backend for execution. | `wp_cuda_launch_kernel` |
+| Wait | Wait for work to finish and report execution errors. | `wp_cuda_context_synchronize`, `wp_cuda_stream_synchronize`, `wp_cuda_event_synchronize`, `wp_cuda_context_check` |
+| Query capabilities | Report device and kernel limits, memory capabilities and supported execution features. | `wp_cuda_device_get_*`, `wp_cuda_device_is_*`, `wp_cuda_get_kernel_properties`, `wp_cuda_get_kernel_static_shared_memory` |
+
+This mapping covers the minimal dispatch boundary, not the full CUDA
+dependency inventory. Features such as CUDA context management, IPC, graphs,
+profiling, and CUDA interop are unresolved for Metal.
 
 **Exit:** Disabled and placeholder-enabled builds import and run on Apple Silicon,
 device probing and a real CPU launch show the same default behavior, and explicit

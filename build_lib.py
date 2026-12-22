@@ -352,6 +352,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Build with CUDA support (auto-detects CUDA Toolkit). Use --no-cuda for a CPU-only build",
     )
     group_build.add_argument(
+        "--metal-placeholder",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Build the diagnostic-only Metal placeholder (macOS arm64 only; no GPU execution)",
+    )
+    group_build.add_argument(
         "--clang-build-toolchain",
         action=argparse.BooleanOptionalAction,
         default=False,
@@ -433,6 +439,9 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     args = parser.parse_args(argv)
+
+    if args.metal_placeholder and platform.system() != "Darwin":
+        parser.error("--metal-placeholder is supported only for macOS arm64 builds")
 
     # Validate mutually exclusive LLVM options
     if args.llvm_path and args.build_llvm:

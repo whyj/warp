@@ -18,6 +18,7 @@ else()
 endif()
 
 option(WARP_ENABLE_CUDA "Build Warp with CUDA support" ${_warp_enable_cuda_default})
+option(WARP_ENABLE_METAL_PLACEHOLDER "Build the diagnostic-only Metal placeholder" OFF)
 if(APPLE AND WARP_ENABLE_CUDA)
     message(FATAL_ERROR "CUDA builds are not supported on macOS")
 endif()
@@ -53,6 +54,12 @@ if(WARP_ENABLE_CUDA)
     project(warp LANGUAGES CXX CUDA)
 else()
     project(warp LANGUAGES CXX)
+endif()
+
+if(WARP_ENABLE_METAL_PLACEHOLDER
+   AND (NOT CMAKE_SYSTEM_NAME STREQUAL "Darwin" OR NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64")
+)
+    message(FATAL_ERROR "The Metal placeholder is supported only for macOS arm64 builds")
 endif()
 
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
@@ -290,6 +297,7 @@ target_compile_definitions(
     warp
     PRIVATE
         WP_ENABLE_CUDA=$<IF:$<BOOL:${WARP_ENABLE_CUDA}>,1,0>
+        "$<$<BOOL:${WARP_ENABLE_METAL_PLACEHOLDER}>:WP_ENABLE_METAL_PLACEHOLDER>"
         WP_ENABLE_MATHDX=${WARP_ENABLE_MATHDX_VALUE}
         WP_ENABLE_CUDA_COMPATIBILITY=${WARP_ENABLE_CUDA_COMPATIBILITY_VALUE}
         WP_ENABLE_DEBUG=$<IF:$<CONFIG:Debug>,1,0>

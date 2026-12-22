@@ -22,6 +22,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(WP_ENABLE_METAL_PLACEHOLDER)
+#include <dlfcn.h>
+#endif
+
 // MSVC provides _aligned_malloc() instead of the standard aligned_alloc()
 #if defined(_MSC_VER)
 #include <malloc.h>
@@ -148,6 +152,27 @@ void wp_set_error_output_enabled(int enable) { wp::set_error_output_enabled(bool
 int wp_is_error_output_enabled() { return int(wp::is_error_output_enabled()); }
 
 int wp_is_cuda_enabled() { return int(WP_ENABLE_CUDA); }
+
+// Private runtime probe. Don't load Metal or create a device during Warp initialization.
+extern "C" WP_API const char* wp_metal_unavailable_reason()
+{
+#if defined(WP_ENABLE_METAL_PLACEHOLDER)
+    void* metal = dlopen("/System/Library/Frameworks/Metal.framework/Metal", RTLD_LAZY | RTLD_LOCAL);
+    if (!metal)
+        return "the system Metal framework could not be loaded";
+
+    bool has_device_api = dlsym(metal, "MTLCreateSystemDefaultDevice") != nullptr;
+    dlclose(metal);
+    if (!has_device_api)
+        return "the system Metal framework is missing MTLCreateSystemDefaultDevice";
+
+    return "this build of Warp includes the Metal placeholder, but Metal execution is not implemented";
+#elif defined(__APPLE__) && defined(__aarch64__)
+    return "the Metal placeholder is disabled in this build of Warp";
+#else
+    return "the Metal placeholder requires macOS on Apple Silicon";
+#endif
+}
 
 int wp_is_cuda_compatibility_enabled() { return int(WP_ENABLE_CUDA_COMPATIBILITY); }
 

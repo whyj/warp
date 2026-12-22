@@ -8814,6 +8814,8 @@ class Runtime:
 
             self.core.wp_is_cuda_enabled.argtypes = None
             self.core.wp_is_cuda_enabled.restype = ctypes.c_int
+            self.core.wp_metal_unavailable_reason.argtypes = []
+            self.core.wp_metal_unavailable_reason.restype = ctypes.c_char_p
             self.core.wp_is_cuda_compatibility_enabled.argtypes = None
             self.core.wp_is_cuda_compatibility_enabled.restype = ctypes.c_int
             self.core.wp_is_mathdx_enabled.argtypes = None
@@ -9809,6 +9811,9 @@ class Runtime:
             return device
         elif ident == "cuda":
             return self.get_current_cuda_device()
+        elif isinstance(ident, str) and (ident == "metal" or ident.startswith("metal:")):
+            reason = self.core.wp_metal_unavailable_reason().decode("utf-8")
+            raise RuntimeError(f'"{ident}" device requested but Metal is unavailable: {reason}')
 
         raise ValueError(f"Invalid device identifier: {ident}")
 
