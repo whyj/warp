@@ -856,6 +856,9 @@ def build_dll_for_arch(
         if mode == "release":
             cpp_flags += "-O3 -DNDEBUG -DWP_ENABLE_DEBUG=0"
 
+        if args.metal_placeholder:
+            cpp_flags += " -DWP_ENABLE_METAL_PLACEHOLDER"
+
         if args.verify_fp:
             cpp_flags += " -DWP_VERIFY_FP"
 

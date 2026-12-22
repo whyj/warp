@@ -8,6 +8,11 @@ import warp as wp
 from warp.tests.unittest_utils import *
 
 
+@wp.kernel
+def metal_placeholder_kernel(values: wp.array[int]):
+    values[wp.tid()] += 1
+
+
 def test_devices_get_cuda_device_functions(test, device):
     test.assertTrue(device.is_cuda)
     test.assertTrue(wp.is_device_available(device))
@@ -86,6 +91,25 @@ devices = get_test_devices()
 
 
 class TestDevices(unittest.TestCase):
+    def test_devices_reject_metal(self):
+        default = wp.get_device()
+        devices = wp.get_devices()
+
+        for alias in ("metal", "metal:0"):
+            with self.subTest(alias=alias):
+                self.assertNotIn(alias, devices)
+                with self.assertRaisesRegex(RuntimeError, rf'"{alias}" device requested but Metal is unavailable: .+'):
+                    wp.set_device(alias)
+
+        self.assertIs(wp.get_device(), default)
+        self.assertEqual(wp.get_devices(), devices)
+
+    def test_devices_reject_metal_execution(self):
+        with self.assertRaisesRegex(RuntimeError, "Metal is unavailable: .+"):
+            wp.empty(1, dtype=int, device="metal:0")
+        with self.assertRaisesRegex(RuntimeError, "Metal is unavailable: .+"):
+            wp.launch(metal_placeholder_kernel, dim=1, inputs=[None], device="metal:0")
+
     def test_devices_unmap_imaginary_device(self):
         with self.assertRaises(RuntimeError):
             wp.unmap_cuda_device("imaginary_device:0")

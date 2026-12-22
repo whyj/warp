@@ -1,0 +1,165 @@
+<!--
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+-->
+
+# Metal backend for Warp on Apple Silicon
+
+**Status**: Stage 1 placeholder implemented; Stage 1 inventory and merge gates pending.
+
+This plan was developed across four draft planning PRs. Merging a plan does not
+establish backend support. Implementation requires incremental changes and
+the gates below; each stage can need multiple PRs rather than one oversized change.
+
+## Motivation
+
+The macOS arm64 wheel runs Warp on the CPU only. The goal is to accelerate existing
+Warp programs on Apple GPUs while preserving the CPU path, the macOS 11 wheel
+baseline, and NVIDIA CUDA behavior on Linux and Windows.
+
+## Requirements
+
+| Stage | Deliverable | Release boundary |
+| --- | --- | --- |
+| 1 | Unavailable Metal placeholder at the Warp GPU backend boundary | No new device, dependency, or behavior by default |
+| 2 | Opt-in GPU execution for high-value portable workloads | Demonstrable end-to-end speedup; unsupported features fail explicitly |
+| 3 | Coverage of every CUDA dependency in Warp | Portable Warp API parity with documented, tested treatments for platform-specific contracts |
+| 4 | General CUDA compatibility | Separate, blocked until full scope and feasibility can be demonstrated |
+
+The planning branches are `whyj/metal-01-placeholder`,
+`whyj/metal-02-critical`, `whyj/metal-03-warp-parity`, and
+`whyj/metal-04-cuda-compatibility`, in that order. Each planning PR targets the
+preceding branch, with the first targeting `main`. Once the plan is approved,
+implementation PRs must be based on the then-current `main` and merged in
+dependency order; the planning stack is not an implementation schedule.
+
+“Drop-in” initially means existing **portable Warp source** can select a different
+device. It does not mean `cuda:0` maps to Metal, CUDA pointers or stream handles
+work on Metal, or NVIDIA binaries and libraries can be loaded by Metal. No Intel
+Mac revival is planned.
+
+## Design and code review
+
+| Boundary | Current code and implications |
+| --- | --- |
+| Build and wheels | [`build_lib.py`](../build_lib.py) excludes Darwin from CUDA/MathDx; [`CMakeLists.txt`](../CMakeLists.txt) rejects CUDA on Apple; [`build_dll.py`](../warp/_src/build_dll.py) and [`setup.py`](../setup.py) build and package the native libraries. Wire Metal into both build front ends and include new sources and headers in wheel/sdist manifests and CI cache keys as needed. |
+| Host runtime | [`context.py`](../warp/_src/context.py) owns device enumeration, ctypes bindings, allocation, streams, graphs, launch and copy. [`warp.cpp`](../warp/native/warp.cpp) exports CUDA-disabled stubs; [`warp.cu`](../warp/native/warp.cu) and [`cuda_util.cpp`](../warp/native/cuda_util.cpp) call Runtime/Driver APIs. A library exporting CUDA symbols alone would not satisfy these device and launch contracts. |
+| Compiler | [`codegen.py`](../warp/_src/codegen.py), `ModuleBuilder` in `context.py`, and [`build.py`](../warp/_src/build.py) emit and build CPU C++ or CUDA source, PTX and cubins. NVRTC, LLVM CUDA, nvJitLink, CUDA headers/intrinsics and MathDx LTO are distinct dependencies; Metal also needs a kernel language target, launch ABI and artifact format. |
+| Native services | CUDA translation units in [`warp/native`](../warp/native) implement array operations, deterministic reductions, scan/sort/run-length encoding, sparse operations, geometry and volumes, and APIC support. Several use CUB; [`tile.h`](../warp/native/tile.h) and [`mathdx.cpp`](../warp/native/mathdx.cpp) have separate tile and library dependencies. Porting the host shim leaves these untouched. |
+| Interop and tooling | [`types.py`](../warp/_src/types.py), [`dlpack.py`](../warp/_src/dlpack.py), [`torch.py`](../warp/_src/torch.py), [`cutile.py`](../warp/_src/cutile.py), and the [C++ examples](../warp/examples/cpp/) carry device identity, raw pointer and artifact assumptions. A CUDA array interface or CUDA DLPack tag on a Metal allocation would be incorrect. |
+| Test discovery | [`unittest_utils.py`](../warp/tests/unittest_utils.py) registers CPU and CUDA variants; [`test_examples.py`](../warp/tests/test_examples.py) and the FEM example harness run selected subprocesses, not every shipped example. A green current macOS job can mean no GPU code ran. |
+
+The current review identifies the major integration boundaries, not a complete
+symbol-by-symbol compatibility inventory. Producing that inventory, with an owner
+and executable conformance case for each entry, is a Stage 1 deliverable. Key
+risks include CUDA-specific device identity and pointer ownership, dynamically
+generated backward code, GPU memory ordering and lifetime, fixed-width CUDA
+warp operations, numerical types and atomics absent on some Apple GPUs, and
+platform-specific external dependencies. Never silently narrow precision or
+return a success-shaped placeholder for an unsupported operation.
+
+Existing examples have different prerequisites. For example, the
+[NCCL Jacobi example](../warp/examples/distributed/example_jacobi_nccl.py)
+requires NVIDIA CUDA devices and NCCL, and the
+[CUBIN example](../warp/examples/cpp/00_cubin_launch/compile_kernel.py)
+requires an NVIDIA CUDA artifact. These remain required on their existing
+supported platforms; the Stage 1 placeholder cannot make them run on macOS.
+
+### Stage 1: Wire an unavailable Metal placeholder
+
+1. Define the minimal private backend operations at the Warp boundary: probe,
+   allocate/release, copy, load/unload, launch, wait and query capabilities.
+   Record which `wp_cuda_*` operations this boundary covers. Keep the existing
+   CUDA ABI and dispatch intact; route only the new backend through this seam.
+2. Provide an Apple arm64-only build option and an unavailable backend that
+   reports a diagnostic reason and rejects explicit execution. No GPU is
+   enumerated, `cuda:*` remains NVIDIA-only, and CPU remains the macOS default.
+   Keep both build paths usable without Metal enabled. Weak-link or load Metal
+   at runtime if required to preserve the existing deployment target; verify on
+   the minimum OS rather than assuming a current SDK guarantees compatibility.
+3. Inventory supported-platform tests and shipped Python/C++ examples before
+   changing device selection. Record prerequisites, invocation, device,
+   expected numerical/artifact result and baseline status for each example.
+   Include distributed, interop, graphical, tile and C++ examples, not just
+   the examples registered by the unit suite.
+4. Build a traceable feature matrix for every `wp_cuda_*` call, CUDA Runtime
+   and Driver call, compiler toolchain input and output, native CUDA
+   translation unit, and CUDA-only public API. Record source, behavior,
+   tests, required hardware, proposed stage, and whether an equivalent,
+   explicit rejection, or genuine CUDA compatibility is required. Include
+   downstream pointers, streams, device libraries, and optional dependencies.
+   The matrix must identify unresolved entries rather than assuming that a
+   private shim can implement them.
+5. Add negative tests for unavailable selection, disabled builds and missing
+   system support; check import, device enumeration, allocation, CPU launch,
+   cleanup and diagnostic propagation. Preserve behavior and CUDA test results
+   on existing platforms. Provision the GPU runner and establish the example
+   and test baselines before advertising Metal in Stage 2.
+
+Prefer a Warp-internal compatibility boundary and an MSL target over exporting
+`libcuda` shims or beginning with a PTX translator. This keeps NVIDIA-specific
+ABI promises out of the first three stages and lets Warp use its own kernel IR.
+
+#### Placeholder implementation
+
+The opt-in build flags are `--metal-placeholder` for `build_lib.py` and
+`-DWARP_ENABLE_METAL_PLACEHOLDER=ON` for CMake. Both default to off and target
+macOS arm64 only. No Metal device is registered, no Metal framework is
+linked, and initialization and device enumeration do not probe Metal. On
+explicit selection of `metal` or `metal:N`, the private native probe reports
+an unsupported target, disabled build, missing framework or entry point, or
+an enabled placeholder without execution support. The probe checks only the
+system API, not the presence of a usable GPU.
+
+The private boundary resolves backend availability before creating a `Device`.
+The contracts below describe the subsequent operations on an available device;
+the placeholder cannot reach them and does not create fake handles, call CUDA,
+or fall back to the CPU.
+
+| Private operation | Contract | Existing CUDA counterparts (unchanged) |
+| --- | --- | --- |
+| Probe | Report available devices or the reason the backend is unavailable. | `wp_cuda_driver_is_initialized`, `wp_cuda_device_get_count`, `wp_cuda_device_get_primary_context` |
+| Allocate / release | Own and release backend memory on its device, respecting outstanding work. | `wp_alloc_device_default`, `wp_alloc_device_async`, `wp_alloc_device_managed`, `wp_free_device_default`, `wp_free_device_async` |
+| Copy | Transfer bytes between host and device memory or between backend allocations, with explicit ordering. | `wp_memcpy_h2d`, `wp_memcpy_d2h`, `wp_memcpy_d2d`, `wp_memcpy_p2p`, `wp_memcpy_batch`, `wp_array_copy_device` |
+| Load / unload | Own a backend module and resolve its kernel entry points. | `wp_cuda_load_module`, `wp_cuda_get_kernel`, `wp_cuda_unload_module` |
+| Launch | Submit a kernel and its arguments to the backend for execution. | `wp_cuda_launch_kernel` |
+| Wait | Wait for work to finish and report execution errors. | `wp_cuda_context_synchronize`, `wp_cuda_stream_synchronize`, `wp_cuda_event_synchronize`, `wp_cuda_context_check` |
+| Query capabilities | Report device and kernel limits, memory capabilities and supported execution features. | `wp_cuda_device_get_*`, `wp_cuda_device_is_*`, `wp_cuda_get_kernel_properties`, `wp_cuda_get_kernel_static_shared_memory` |
+
+This mapping covers the minimal dispatch boundary, not the full CUDA
+dependency inventory. Features such as CUDA context management, IPC, graphs,
+profiling, and CUDA interop are unresolved for Metal.
+
+**Exit:** Disabled and placeholder-enabled builds import and run on Apple Silicon,
+device probing and a real CPU launch show the same default behavior, and explicit
+Metal selection is rejected clearly. Both build front ends and the installed
+wheel work; existing CPU and NVIDIA lanes and supported examples pass. The
+inventory is complete and reviewed, and the Metal runner is demonstrated.
+No new skips or default-device changes.
+
+## Testing strategy and merge gates
+
+- Every implementation PR must pass `uv run --extra dev -m warp.tests -s autodetect`
+  on macOS CPU and the existing Linux/Windows CPU and NVIDIA CUDA lanes. Preserve
+  their existing feature, debug and interoperability jobs. Build and install
+  the arm64 wheel in a clean environment and exercise the minimum supported CPU
+  deployment target; confirm the selected Xcode/OS/GPU matrix for Metal separately.
+- Introduce a required real Apple Silicon GPU lane when Stage 2 advertises a
+  device. Assert Metal enumeration, execution of a known kernel, and expected
+  test and example counts. Compare JUnit case results and skip reasons against
+  the baseline; test selection must never silently omit an advertised capability.
+  Keep the macOS CPU lane with Metal disabled. Cover both GitHub and GitLab
+  where applicable; provision hardware runners if hosted runners cannot expose
+  a usable GPU.
+- Run the complete example inventory on each example's supported device, not
+  just the subprocess subset in the unit suite. Use short deterministic inputs,
+  numeric checks and artifact checks; use a graphical runner for examples that
+  cannot run headless and the requisite multi-process/GPU runners for distributed
+  examples. Keep NVIDIA-only originals passing on NVIDIA and portable examples
+  passing on macOS CPU at every stage. Run portable examples on Metal as their
+  dependencies land. Track all not-yet-portable examples explicitly; add no
+  blanket skips. A requirement that every unmodified NVIDIA-only example run
+  on macOS from Stage 1 is incompatible with a no-op placeholder.
+- Publish wheel/build logs, test and example reports, and any capability matrix
+  changes on each implementation PR before requesting merge. Draft planning
+  diffs are not evidence that these gates have passed.
