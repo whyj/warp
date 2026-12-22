@@ -108,6 +108,58 @@ wheel work; existing CPU and NVIDIA lanes and supported examples pass. The
 inventory is complete and reviewed, and the Metal runner is demonstrated.
 No new skips or default-device changes.
 
+### Stage 2: Accelerate critical portable workloads
+
+Implement a real, explicitly selected `metal:0` device without changing the
+default device or claiming CUDA identity. First prove that the selected macOS
+deployment target can compile and execute a minimal generated Metal kernel
+using an available, distributable toolchain. Resolve any runtime compiler or
+Xcode dependency before promising wheel support; do not assume macOS 11
+supports every required feature.
+
+1. Extend device discovery and capability queries independently of CUDA
+   ordinals. Implement Metal buffers, bounds-checked array views, uploads,
+   downloads, copies, destruction and ownership. Specify queue ordering,
+   synchronization, host visibility, error propagation, concurrent use,
+   resource retention through command completion and process shutdown.
+2. Lower a defined Warp kernel subset to Metal Shading Language from Warp's
+   existing code generator, with a documented buffer/argument/launch ABI.
+   Support thread IDs, control flow, scalar and vector arithmetic, array
+   access, and required FP32 and integer operations. Implement reverse-mode
+   derivatives for the advertised subset. Key cached artifacts by backend,
+   compiler options, toolchain, device features and relevant OS version;
+   reject invalid or unsupported source before dispatch.
+3. Implement the primitive operations actually required by the chosen
+   workloads, including appropriate atomics and reductions. Validate
+   synchronizing and asynchronous copies, zero-length arrays, strided views,
+   data races and command failures. Reject unsupported dtypes, operations,
+   interop and CUDA-only options explicitly; never reinterpret an Apple buffer
+   as a CUDA pointer or silently move work to the CPU.
+4. Define the first capability matrix from a reproducible workload set:
+   elementwise/SAXPY, a particle-style update with atomics, and one portable
+   forward-and-backward example. List required builtins and dtypes and record
+   each unavailable feature and affected example. Extend device test
+   registration and the example harness so portable tests genuinely execute on
+   Metal; CUDA-specific tests must remain CUDA-specific.
+
+**Performance gate:** On a named Apple Silicon model, macOS and Xcode version,
+compare Metal with the same machine's current multithreaded CPU backend at
+three fixed problem sizes per workload. Publish inputs, thread settings, warmup,
+sample counts, medians and dispersion, device synchronization, and both
+steady-state and end-to-end times including transfers. Report cold compile and
+cache-hit latency separately. The proposed acceptance target is at least 2x
+end-to-end median speedup on two of the three representative workloads at a
+declared nontrivial size, with numerically verified outputs and no unreported
+regressions. If measurements cannot meet it, revise scope or obtain agreement
+before declaring the stage complete; do not weaken correctness gates.
+
+**Exit:** A required physical Apple GPU lane verifies enumeration, a real
+compiled kernel, memory ownership, forward/backward results against CPU and
+advertised example outputs. Report exact test and example counts and all
+unsupported capabilities; execute all previously supported tests and examples
+on their existing platforms. Wheel installation and fallback-free diagnostics
+work on the supported OS matrix. Publish the performance evidence above.
+
 ## Testing strategy and merge gates
 
 - Every implementation PR must pass `uv run --extra dev -m warp.tests -s autodetect`
