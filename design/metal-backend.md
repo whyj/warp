@@ -189,6 +189,57 @@ unsupported capabilities; execute all previously supported tests and examples
 on their existing platforms. Wheel installation and fallback-free diagnostics
 work on the supported OS matrix. Publish the performance evidence above.
 
+### Stage 3: Cover Warp's CUDA-dependent capabilities
+
+Use the Stage 1 inventory as the checklist. For each entry, implement a
+semantically equivalent Metal implementation, an explicitly specified and
+tested portable alternative, or an explicit unsupported result for a
+CUDA-specific contract. An unsupported result is honest capability coverage,
+not CUDA feature parity; no such entry may be counted as fully implemented.
+Full parity is blocked until every entry has an equivalent implementation.
+
+Work in dependency order, splitting implementation into reviewable PRs:
+
+1. Complete language and generated forward, reverse and forward-mode
+   differentiation coverage, including types, precision, indexing, user
+   functions, control flow, vector/matrix operations, deterministic behavior,
+   atomics and synchronization. Validate barrier convergence, subgroup width
+   assumptions and numerical edge cases. Investigate FP64 and 64-bit atomic
+   support on each target GPU/OS; if unavailable, evaluate correct emulation
+   against CPU and CUDA or document an explicit limitation, never FP32
+   substitution.
+2. Port runtime services: multidimensional/strided arrays and views, fill,
+   copy, scan, reductions, sorting, run-length encoding, sparse operations,
+   memory allocators, queues, events, capture/replay and error propagation.
+   Define semantic differences for ordering, capture, graph allocations and
+   multi-device behavior rather than mapping CUDA handles directly.
+3. Port native geometry and simulation services: BVH construction/refit and
+   traversal, mesh and intersection queries, hash grids, sparse volumes,
+   textures and sampling, deterministic reductions, APIC and their
+   derivatives. Replace CUDA/CUB/cuBQL dependencies with equivalent
+   implementations where necessary. Validate construction, updates, boundary
+   conditions and query results against CPU and existing CUDA references.
+4. Port tiles and relevant linear algebra, FFT, sparse and FEM paths, including
+   shared memory, reductions, block synchronization, solver accuracy and
+   gradients. Assess cuBLASDx/cuFFTDx/cuSolverDx and CUDA LTO dependencies
+   separately: source-compatible Metal algorithms are not binary-compatible
+   replacements. Cover core, geometry, FEM, optimization and tile examples.
+5. Specify interop and AOT separately. Only expose DLPack Metal or framework
+   interop after validating device tags, allocation representation, ownership,
+   lifetime and synchronization with actual consumers. CUDA array interface,
+   CUDA stream/pointer APIs, CUBIN/PTX, CUDA graphics and third-party CUDA
+   extensions remain CUDA-specific unless real compatible behavior is
+   demonstrated. Test every claimed import/export round trip and negative case.
+
+**Exit:** The reviewed inventory has no unclassified Warp dependency; every
+claimed portable capability has passing CPU/Metal differential tests and
+corresponding examples, including backward and error-path cases. All existing
+CPU and NVIDIA lanes and supported-platform examples pass. Publish the complete
+matrix of equivalents, explicit alternatives, unsupported CUDA contracts and
+tests; do not describe the stage as full Warp/CUDA parity while any required
+entry is missing or semantically different. Obtaining strict parity may require
+separate decisions on hardware-incompatible features.
+
 ## Testing strategy and merge gates
 
 - Every implementation PR must pass `uv run --extra dev -m warp.tests -s autodetect`
