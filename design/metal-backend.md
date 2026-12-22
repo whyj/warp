@@ -211,6 +211,43 @@ tests; do not describe the stage as full Warp/CUDA parity while any required
 entry is missing or semantically different. Obtaining strict parity may require
 separate decisions on hardware-incompatible features.
 
+### Stage 4: General CUDA compatibility feasibility
+
+This is a research and product decision gate, not a commitment that Metal can
+implement all CUDA features. CUDA is a versioned, expanding ecosystem, not a
+finite Warp API. Before any implementation is approved, freeze a specific CUDA
+Toolkit/Driver version, platform and architecture, API and ABI, compiler
+inputs, libraries and conformance suite. List versioned symbol inventories and
+document excluded or unimplementable contracts; obtain a separate decision on
+whether the resulting scope is worth building and legally distributable.
+
+Evaluate, with representative runnable prototypes:
+
+1. CUDA Runtime and Driver ABI, context/stream/event/error behavior, pointer
+   and address-space semantics, unified and pinned memory, allocation
+   lifetimes, graph capture, IPC, peer access and multi-process behavior.
+2. CUDA C++ compilation, NVRTC, PTX and CUBIN inputs, linking, device
+   libraries, dynamic parallelism, inline PTX, subgroup and memory-model
+   semantics, precision, supported architectures and debugging/profiling.
+   A Warp-to-MSL generator is not a general CUDA compiler or NVIDIA binary
+   translator.
+3. NVIDIA SDK and ecosystem libraries, CUDA graphics and third-party framework
+   interop. Identify licensing and redistribution limits and hardware or
+   operating-system dependencies, including NCCL/NVSHMEM and NVIDIA-specific
+   facilities. Never promise that unmodified proprietary NVIDIA libraries or
+   GPU binaries work without a demonstrated compatible execution path.
+4. A versioned conformance program, independent of Warp, that tests positive,
+   negative, concurrency, error and numerical behavior against the specified
+   NVIDIA reference implementation. Include real applications, performance,
+   security, maintenance, toolchain updates and compatibility reporting.
+
+**Exit:** A separately approved specification and feasibility report define
+the exact claimed compatibility level and all exceptions; any implementation
+must pass its conformance suite as well as all previous gates. A claim of
+*all CUDA features* is blocked unless every feature of the frozen scope,
+including binaries, SDKs and hardware-specific contracts, is demonstrated.
+Future or unspecified CUDA releases cannot be claimed in advance.
+
 ## Testing strategy and merge gates
 
 - Every implementation PR must pass `uv run --extra dev -m warp.tests -s autodetect`
